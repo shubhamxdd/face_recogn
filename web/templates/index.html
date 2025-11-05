@@ -1,0 +1,171 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard - Face Recognition Attendance{% endblock %}
+
+{% block content %}
+<div class="row mb-4">
+    <div class="col-12">
+        <h1 class="display-4 text-center mb-4">
+            <i class="bi bi-camera-video text-primary"></i> 
+            Face Recognition Attendance System
+        </h1>
+        <p class="lead text-center text-muted">
+            Automated attendance tracking using advanced face recognition technology
+        </p>
+    </div>
+</div>
+
+<!-- Statistics Cards -->
+<div class="row g-4 mb-5">
+    <div class="col-md-3">
+        <div class="card text-center bg-primary text-white">
+            <div class="card-body">
+                <i class="bi bi-people-fill" style="font-size: 3rem;"></i>
+                <h3 class="mt-3" id="totalStudents">-</h3>
+                <p class="mb-0">Total Students</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card text-center bg-success text-white">
+            <div class="card-body">
+                <i class="bi bi-check-circle-fill" style="font-size: 3rem;"></i>
+                <h3 class="mt-3" id="todayPresent">-</h3>
+                <p class="mb-0">Present Today</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card text-center bg-warning text-white">
+            <div class="card-body">
+                <i class="bi bi-calendar-check" style="font-size: 3rem;"></i>
+                <h3 class="mt-3" id="attendanceRate">-</h3>
+                <p class="mb-0">Attendance Rate</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card text-center bg-info text-white">
+            <div class="card-body">
+                <i class="bi bi-journal-text" style="font-size: 3rem;"></i>
+                <h3 class="mt-3" id="totalRecords">-</h3>
+                <p class="mb-0">Total Records</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Quick Actions -->
+<div class="row g-4 mb-5">
+    <div class="col-md-4">
+        <div class="card h-100">
+            <div class="card-body text-center">
+                <i class="bi bi-person-plus-fill text-primary" style="font-size: 4rem;"></i>
+                <h4 class="mt-3">Register Student</h4>
+                <p class="text-muted">Add new students to the system with face capture</p>
+                <a href="/register" class="btn btn-primary btn-lg">
+                    <i class="bi bi-arrow-right-circle"></i> Register Now
+                </a>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card h-100">
+            <div class="card-body text-center">
+                <i class="bi bi-camera-fill text-success" style="font-size: 4rem;"></i>
+                <h4 class="mt-3">Mark Attendance</h4>
+                <p class="text-muted">Start live face recognition for attendance</p>
+                <a href="/attendance" class="btn btn-success btn-lg">
+                    <i class="bi bi-camera"></i> Start Camera
+                </a>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card h-100">
+            <div class="card-body text-center">
+                <i class="bi bi-table text-info" style="font-size: 4rem;"></i>
+                <h4 class="mt-3">View Records</h4>
+                <p class="text-muted">Check attendance history and generate reports</p>
+                <a href="/records" class="btn btn-info btn-lg text-white">
+                    <i class="bi bi-list-check"></i> View Records
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Recent Attendance -->
+<div class="row">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header bg-primary text-white">
+                <h5 class="mb-0"><i class="bi bi-clock-history"></i> Recent Attendance (Today)</h5>
+            </div>
+            <div class="card-body">
+                <div id="recentAttendance">
+                    <div class="text-center">
+                        <div class="spinner-border text-primary" role="status">
+                            <span class="visually-hidden">Loading...</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    $(document).ready(function() {
+        loadStats();
+        
+        // Refresh stats every 30 seconds
+        setInterval(loadStats, 30000);
+    });
+    
+    function loadStats() {
+        $.get('/api/stats', function(data) {
+            $('#totalStudents').text(data.total_students);
+            $('#todayPresent').text(data.today_present);
+            $('#totalRecords').text(data.total_records);
+            
+            // Calculate attendance rate
+            const rate = data.total_students > 0 
+                ? Math.round((data.today_present / data.total_students) * 100) 
+                : 0;
+            $('#attendanceRate').text(rate + '%');
+            
+            // Display recent attendance
+            displayRecentAttendance(data.recent_attendance);
+        });
+    }
+    
+    function displayRecentAttendance(records) {
+        const container = $('#recentAttendance');
+        
+        if (records.length === 0) {
+            container.html('<p class="text-muted text-center">No attendance marked today yet.</p>');
+            return;
+        }
+        
+        let html = '<div class="list-group">';
+        records.forEach(record => {
+            html += `
+                <div class="list-group-item d-flex justify-content-between align-items-center">
+                    <div>
+                        <i class="bi bi-person-check text-success"></i>
+                        <strong>${record.name}</strong> 
+                        <span class="badge bg-secondary">${record.roll_number}</span>
+                    </div>
+                    <span class="text-muted">${record.time}</span>
+                </div>
+            `;
+        });
+        html += '</div>';
+        
+        container.html(html);
+    }
+</script>
+{% endblock %}

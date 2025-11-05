@@ -1,0 +1,253 @@
+{% extends "base.html" %}
+
+{% block title %}Mark Attendance - Face Recognition Attendance{% endblock %}
+
+{% block extra_css %}
+<style>
+    .attendance-status {
+        position: sticky;
+        top: 20px;
+    }
+    
+    #cameraPlaceholder {
+        min-height: 400px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-lg-8">
+        <div class="card">
+            <div class="card-header bg-success text-white d-flex justify-content-between align-items-center">
+                <h3 class="mb-0"><i class="bi bi-camera-video"></i> Live Face Recognition</h3>
+                <div>
+                    <button id="startCameraBtn" class="btn btn-light btn-sm">
+                        <i class="bi bi-play-fill"></i> Start Camera
+                    </button>
+                    <button id="stopCameraBtn" class="btn btn-danger btn-sm" style="display: none;">
+                        <i class="bi bi-stop-fill"></i> Stop Camera
+                    </button>
+                </div>
+            </div>
+            <div class="card-body text-center">
+                <div id="cameraPlaceholder" class="bg-light rounded p-5">
+                    <i class="bi bi-camera-video-off" style="font-size: 5rem; color: #ccc;"></i>
+                    <p class="text-muted mt-3">Click "Start Camera" to begin face recognition</p>
+                </div>
+                <img id="videoFeed" style="display: none; width: 100%; max-width: 800px; border-radius: 10px; box-shadow: 0 4px 6px rgba(0,0,0,0.1);" alt="Video Feed">
+                <div class="mt-3">
+                    <p class="text-muted">
+                        <i class="bi bi-info-circle"></i> 
+                        Position your face in front of the camera. Attendance will be marked automatically when your face is recognized.
+                    </p>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-lg-4">
+        <div class="attendance-status">
+            <!-- Today's Stats -->
+            <div class="card mb-3">
+                <div class="card-header bg-primary text-white">
+                    <h5 class="mb-0"><i class="bi bi-calendar-check"></i> Today's Attendance</h5>
+                </div>
+                <div class="card-body">
+                    <div class="d-flex justify-content-between mb-2">
+                        <span>Present:</span>
+                        <strong id="presentCount">-</strong>
+                    </div>
+                    <div class="d-flex justify-content-between mb-2">
+                        <span>Total Students:</span>
+                        <strong id="totalCount">-</strong>
+                    </div>
+                    <div class="progress" style="height: 25px;">
+                        <div id="attendanceProgress" class="progress-bar bg-success" role="progressbar" 
+                             style="width: 0%;">0%</div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Recent Attendance -->
+            <div class="card">
+                <div class="card-header bg-info text-white">
+                    <h5 class="mb-0"><i class="bi bi-clock-history"></i> Recent Check-ins</h5>
+                </div>
+                <div class="card-body" style="max-height: 400px; overflow-y: auto;">
+                    <div id="recentList">
+                        <p class="text-muted text-center">Loading...</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    let previousCount = 0;
+    let previousRecordCount = 0;
+    let statsInterval = null;
+    let cameraActive = false;
+    
+    $(document).ready(function() {
+        $('#startCameraBtn').click(startCamera);
+        $('#stopCameraBtn').click(stopCamera);
+        
+        // Don't auto-load stats until camera is started
+    });
+    
+    function startCamera() {
+        // Show video feed
+        $('#videoFeed').attr('src', '/api/video/feed?t=' + new Date().getTime()).show();
+        $('#cameraPlaceholder').hide();
+        $('#startCameraBtn').hide();
+        $('#stopCameraBtn').show();
+        
+        cameraActive = true;
+        
+        // Start polling stats
+        loadTodayStats();
+        statsInterval = setInterval(loadTodayStats, 2000);
+        
+        showNotification('Camera started successfully', 'success');
+    }
+    
+    function stopCamera() {
+        // Stop video feed
+        $('#videoFeed').attr('src', '').hide();
+        $('#cameraPlaceholder').show();
+        $('#stopCameraBtn').hide();
+        $('#startCameraBtn').show();
+        
+        cameraActive = false;
+        
+        // Stop polling stats
+        if (statsInterval) {
+            clearInterval(statsInterval);
+            statsInterval = null;
+        }
+        
+        // Call API to release camera
+        $.post('/api/camera/stop', function(response) {
+            if (response.success) {
+                showNotification('Camera stopped successfully', 'info');
+            }
+        }).fail(function() {
+            showNotification('Camera stopped', 'info');
+        });
+    }
+    
+    function loadTodayStats() {
+        if (!cameraActive) return;
+        
+        // Add timestamp to prevent caching
+        $.get('/api/attendance/today?t=' + new Date().getTime(), function(data) {
+            const currentCount = data.present;
+            
+            // Update counts
+            $('#presentCount').text(currentCount);
+            $('#totalCount').text(data.total);
+            
+            const percentage = data.total > 0 
+                ? Math.round((currentCount / data.total) * 100) 
+                : 0;
+            
+            $('#attendanceProgress')
+                .css('width', percentage + '%')
+                .text(percentage + '%');
+            
+            // Show notification if new attendance was marked
+            if (previousCount > 0 && currentCount > previousCount) {
+                showNotification('New attendance marked!', 'success');
+            }
+            previousCount = currentCount;
+            
+            loadRecentAttendance();
+        }).fail(function() {
+            console.log('Failed to load stats');
+        });
+    }
+    
+    function loadRecentAttendance() {
+        const today = new Date().toISOString().split('T')[0];
+        
+        // Add timestamp to prevent caching
+        $.get('/api/attendance/records?date=' + today + '&t=' + new Date().getTime(), function(records) {
+            const container = $('#recentList');
+            
+            if (records.length === 0) {
+                container.html('<p class="text-muted text-center">No attendance yet</p>');
+                return;
+            }
+            
+            // Highlight new entries
+            let html = '<div class="list-group list-group-flush">';
+            records.forEach((record, index) => {
+                const isNew = previousRecordCount > 0 && index < (records.length - previousRecordCount);
+                html += `
+                    <div class="list-group-item px-0 ${isNew ? 'bg-success bg-opacity-10' : ''}">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <div>
+                                <i class="bi bi-person-check-fill text-success"></i>
+                                <strong>${record.name}</strong>
+                                ${isNew ? '<span class="badge bg-success ms-2">NEW</span>' : ''}
+                                <br>
+                                <small class="text-muted">${record.roll_number}</small>
+                            </div>
+                            <small class="text-muted">${record.time}</small>
+                        </div>
+                    </div>
+                `;
+            });
+            html += '</div>';
+            
+            container.html(html);
+            previousRecordCount = records.length;
+        }).fail(function() {
+            console.log('Failed to load attendance records');
+        });
+    }
+    
+    function showNotification(message, type) {
+        const bgColor = type === 'success' ? 'bg-success' : type === 'info' ? 'bg-info' : 'bg-primary';
+        // Create toast notification
+        const toast = $(`
+            <div class="position-fixed top-0 end-0 p-3" style="z-index: 11">
+                <div class="toast show ${bgColor} text-white" role="alert">
+                    <div class="toast-body">
+                        <i class="bi bi-${type === 'success' ? 'check-circle-fill' : 'info-circle-fill'}"></i> ${message}
+                    </div>
+                </div>
+            </div>
+        `);
+        
+        $('body').append(toast);
+        
+        // Remove after 3 seconds
+        setTimeout(() => {
+            toast.fadeOut(() => toast.remove());
+        }, 3000);
+    }
+    
+    // Cleanup when leaving page
+    $(window).on('beforeunload', function() {
+        if (cameraActive) {
+            stopCamera();
+        }
+    });
+    
+    // Also stop camera when navigating away
+    $('a.nav-link').click(function() {
+        if (cameraActive) {
+            stopCamera();
+        }
+    });
+</script>
+{% endblock %}

@@ -1,0 +1,192 @@
+{% extends "base.html" %}
+
+{% block title %}Register Student - Face Recognition Attendance{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-lg-8 offset-lg-2">
+        <div class="card">
+            <div class="card-header bg-primary text-white">
+                <h3 class="mb-0"><i class="bi bi-person-plus"></i> Register New Student</h3>
+            </div>
+            <div class="card-body">
+                <div id="alertContainer"></div>
+                
+                <form id="registerForm">
+                    <div class="mb-3">
+                        <label for="studentName" class="form-label">Student Name</label>
+                        <input type="text" class="form-control" id="studentName" required 
+                               placeholder="Enter full name">
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label for="rollNumber" class="form-label">Roll Number</label>
+                        <input type="text" class="form-control" id="rollNumber" required 
+                               placeholder="Enter roll number">
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label class="form-label">Face Capture</label>
+                        <div class="text-center p-3 border rounded bg-light">
+                            <video id="video" width="100%" height="auto" autoplay style="max-width: 500px; display: none;"></video>
+                            <canvas id="canvas" style="display: none;"></canvas>
+                            <img id="capturedImage" style="max-width: 500px; width: 100%; display: none;" />
+                            
+                            <div id="cameraPlaceholder">
+                                <i class="bi bi-camera" style="font-size: 5rem; color: #ccc;"></i>
+                                <p class="text-muted mt-2">Camera will appear here</p>
+                            </div>
+                        </div>
+                        
+                        <div class="mt-3 text-center">
+                            <button type="button" id="startCamera" class="btn btn-primary">
+                                <i class="bi bi-camera"></i> Start Camera
+                            </button>
+                            <button type="button" id="captureBtn" class="btn btn-success" style="display: none;">
+                                <i class="bi bi-camera-fill"></i> Capture Face
+                            </button>
+                            <button type="button" id="retakeBtn" class="btn btn-warning" style="display: none;">
+                                <i class="bi bi-arrow-counterclockwise"></i> Retake
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <div class="d-grid gap-2">
+                        <button type="submit" id="submitBtn" class="btn btn-success btn-lg" disabled>
+                            <i class="bi bi-check-circle"></i> Register Student
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    let stream = null;
+    let capturedImageData = null;
+    
+    $(document).ready(function() {
+        $('#startCamera').click(startCamera);
+        $('#captureBtn').click(captureImage);
+        $('#retakeBtn').click(retakeImage);
+        $('#registerForm').submit(registerStudent);
+    });
+    
+    async function startCamera() {
+        try {
+            stream = await navigator.mediaDevices.getUserMedia({ 
+                video: { width: 640, height: 480 } 
+            });
+            
+            const video = document.getElementById('video');
+            video.srcObject = stream;
+            video.style.display = 'block';
+            
+            $('#cameraPlaceholder').hide();
+            $('#startCamera').hide();
+            $('#captureBtn').show();
+        } catch (err) {
+            showAlert('Error accessing camera: ' + err.message, 'danger');
+        }
+    }
+    
+    function captureImage() {
+        const video = document.getElementById('video');
+        const canvas = document.getElementById('canvas');
+        const img = document.getElementById('capturedImage');
+        
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(video, 0, 0);
+        
+        capturedImageData = canvas.toDataURL('image/jpeg');
+        img.src = capturedImageData;
+        img.style.display = 'block';
+        
+        video.style.display = 'none';
+        $('#captureBtn').hide();
+        $('#retakeBtn').show();
+        $('#submitBtn').prop('disabled', false);
+        
+        // Stop camera
+        if (stream) {
+            stream.getTracks().forEach(track => track.stop());
+        }
+    }
+    
+    function retakeImage() {
+        capturedImageData = null;
+        $('#capturedImage').hide();
+        $('#retakeBtn').hide();
+        $('#submitBtn').prop('disabled', true);
+        startCamera();
+    }
+    
+    function registerStudent(e) {
+        e.preventDefault();
+        
+        const name = $('#studentName').val().trim();
+        const roll = $('#rollNumber').val().trim();
+        
+        if (!name || !roll) {
+            showAlert('Please fill all fields', 'warning');
+            return;
+        }
+        
+        if (!capturedImageData) {
+            showAlert('Please capture a face image', 'warning');
+            return;
+        }
+        
+        $('#submitBtn').prop('disabled', true).html('<span class="spinner-border spinner-border-sm"></span> Registering...');
+        
+        $.ajax({
+            url: '/api/register',
+            method: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({
+                name: name,
+                roll: roll,
+                image: capturedImageData
+            }),
+            success: function(response) {
+                if (response.success) {
+                    showAlert(response.message, 'success');
+                    setTimeout(() => {
+                        window.location.href = '/students';
+                    }, 2000);
+                } else {
+                    showAlert(response.message, 'danger');
+                    $('#submitBtn').prop('disabled', false).html('<i class="bi bi-check-circle"></i> Register Student');
+                }
+            },
+            error: function(xhr) {
+                const response = xhr.responseJSON;
+                showAlert(response ? response.message : 'Registration failed', 'danger');
+                $('#submitBtn').prop('disabled', false).html('<i class="bi bi-check-circle"></i> Register Student');
+            }
+        });
+    }
+    
+    function showAlert(message, type) {
+        const alert = `
+            <div class="alert alert-${type} alert-dismissible fade show" role="alert">
+                ${message}
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            </div>
+        `;
+        $('#alertContainer').html(alert);
+    }
+    
+    // Cleanup on page unload
+    $(window).on('beforeunload', function() {
+        if (stream) {
+            stream.getTracks().forEach(track => track.stop());
+        }
+    });
+</script>
+{% endblock %}
